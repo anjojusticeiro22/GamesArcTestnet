@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>8 Queens + Mint NFT (Arc Testnet)</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      background: #0d1117;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+    h1 { margin-top: 20px; color: #00c8ff; }
+    #board {
+      display: grid;
+      grid-template-columns: repeat(8, 50px);
+      grid-template-rows: repeat(8, 50px);
+      gap: 2px;
+      margin: 20px auto;
+      border: 3px solid #00c8ff;
+      padding: 5px;
+      background: #161b22;
+      border-radius: 8px;
+    }
+    .cell {
+      width: 50px;
+      height: 50px;
+      background: #eaeaea;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      cursor: pointer;
+      font-size: 30px;
+      border-radius: 5px;
+      transition: background 0.2s;
+    }
+    .cell.dark { background: #555; }
+    .cell.invalid { background: rgba(255, 0, 0, 0.6); }
+    .cell.queen { background: #4caf50; color: white; }
+    button {
+      padding: 10px 20px;
+      margin: 5px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      background: #00c8ff;
+      color: white;
+      font-size: 16px;
+      transition: 0.2s;
+    }
+    button:hover { background: #009ed1; }
+    #status { margin-top: 15px; line-height: 1.6; }
+  </style>
+</head>
+<body>
+
+  <h1>♕ 8 Queens Challenge ♕</h1>
+  <div id="board"></div>
+
+  <div>
+    <button id="connectBtn">Conectar Carteira</button>
+    <button id="mintBtn" disabled>Mint NFT</button>
+    <button id="resetBtn">Reset</button>
+  </div>
+  <div id="status"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+  <script>
+    const board = document.getElementById('board');
+    const status = document.getElementById('status');
+    const connectBtn = document.getElementById('connectBtn');
+    const mintBtn = document.getElementById('mintBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    const CONTRACT_ADDRESS = "0x729abA65933f5663e0A55EF65A70feC97a8a0af9";
+    const CONTRACT_ABI = ["function mintScore(string memory tokenURI) public returns (uint256)"];
+
+    let provider, signer;
+    let queens = [];
+
+    function createBoard() {
+      board.innerHTML = "";
+      for (let i = 0; i < 8; i++) {
+        for (let j = 0; j < 8; j++) {
+          const cell = document.createElement('div');
+          cell.classList.add('cell');
+          if ((i + j) % 2 === 1) cell.classList.add('dark');
+          cell.onclick = () => toggleQueen(i, j);
+          board.appendChild(cell);
+        }
+      }
+      updateBoard();
+    }
+
+    function updateBoard() {
+      const cells = board.children;
+      for (let i = 0; i < 64; i++) {
+        const row = Math.floor(i / 8);
+        const col = i % 8;
+        const cell = cells[i];
+        cell.classList.remove('queen', 'invalid');
+        cell.textContent = '';
+
+        if (queens.includes(`${row},${col}`)) {
+          cell.classList.add('queen');
+          cell.textContent = '♕';
+        }
+      }
+      markInvalidMoves();
+    }
+
+    function markInvalidMoves() {
+      const cells = board.children;
+      for (let i = 0; i < 64; i++) {
+        const row = Math.floor(i / 8);
+        const col = i % 8;
+        const cell = cells[i];
+        if (isInvalid(row, col)) cell.classList.add('invalid');
+      }
+    }
+
+    function isInvalid(r, c) {
+      for (const q of queens) {
+        const [qr, qc] = q.split(',').map(Number);
+        if (qr === r || qc === c || Math.abs(qr - r) === Math.abs(qc - c)) return true;
+      }
+      return false;
+    }
+
+    function toggleQueen(r, c) {
+      const pos = `${r},${c}`;
+      if (queens.includes(pos)) {
+        queens = queens.filter(q => q !== pos);
+      } else if (!isInvalid(r, c)) {
+        queens.push(pos);
+      }
+      updateBoard();
+
+      if (queens.length === 8) {
+        status.innerHTML = "🎉 Parabéns! Você completou as 8 Damas!";
+        mintBtn.disabled = false;
+      } else {
+        mintBtn.disabled = true;
+      }
+    }
+
+    connectBtn.onclick = async () => {
+      try {
+        if (!window.ethereum) { alert("Instale Rabby ou MetaMask!"); return; }
+        provider = new ethers.providers.Web3Provider(window.ethereum);
+        await provider.send("eth_requestAccounts", []);
+        signer = provider.getSigner();
+        const network = await provider.getNetwork();
+        const address = await signer.getAddress();
+
+        status.innerHTML = `✅ Carteira conectada: <b>${address}</b><br>🌐 Rede: ${network.name} (ChainId: ${network.chainId})`;
+        if (Number(network.chainId) !== 5042002) alert("⚠️ Mude sua carteira para Arc Testnet!");
+      } catch (err) {
+        status.textContent = "❌ Erro: " + (err.message || err);
+      }
+    };
+
+    mintBtn.onclick = async () => {
+      try {
+        if (!signer) { alert("Conecte a carteira primeiro!"); return; }
+        const contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+        const tokenURI = JSON.stringify({ score: 8, timestamp: Date.now() });
+
+        status.textContent = "📝 Assinando transação do mint...";
+        const tx = await contract.mintScore(tokenURI, { gasLimit: 200000 });
+        const explorer = `https://testnet.arcscan.app/tx/${tx.hash}`;
+        status.innerHTML = `💳 Transação enviada: <a href="${explorer}" target="_blank">${tx.hash}</a>`;
+        const receipt = await tx.wait();
+        status.innerHTML += `<br>✅ NFT mintado no bloco ${receipt.blockNumber}`;
+      } catch (err) {
+        status.textContent = "❌ Erro ao mintar NFT: " + (err.message || err);
+      }
+    };
+
+    resetBtn.onclick = () => {
+      queens = [];
+      createBoard();
+      status.textContent = "";
+      mintBtn.disabled = true;
+    }
+
+    createBoard();
+  </script>
+</body>
+</html>
